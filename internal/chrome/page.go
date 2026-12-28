@@ -266,3 +266,9 @@ func WaitFor(limit time.Duration, ok func() bool) bool {
 		time.Sleep(40 * time.Millisecond)
 	}
 }
+
+// Type inserts text into the focused element the way a keyboard or an input
+// method would, so length limits and scripts that watch typing both apply.
+func (p *Page) Type(text string) error {
+	return p.Call("Input.insertText", M{"text": text}, nil)
+}
