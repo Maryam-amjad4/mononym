@@ -1,0 +1,21 @@
+{
+  "US": {"dates": "mm/dd/yyyy", "fields": {}},
+  "GB": {"dates": "dd/mm/yyyy", "fields": {
+    "phone": "+44 20 7946 0143", "address": "14 High Street", "city": "Leeds",
+    "region": "West Yorkshire|West Yorkshire|England|ENG", "postcode": "LS1 4AP",
+    "country": "GB|United Kingdom|UK|Great Britain|England"}},
+  "IE": {"dates": "dd/mm/yyyy", "fields": {
+    "phone": "+353 20 914 0143", "address": "14 Main Street", "city": "Cork",
+    "region": "CO|Cork|County Cork|Co. Cork", "postcode": "T12 W8KP", "country": "IE|Ireland|Republic of Ireland"}},
+  "CA": {"dates": "yyyy-mm-dd", "fields": {
+    "phone": "+1 416 555 0143", "city": "Toronto", "region": "ON|Ontario", "postcode": "M5V 2T6", "country": "CA|Canada"}},
+  "AU": {"dates": "dd/mm/yyyy", "fields": {
+    "phone": "+61 2 5550 0143", "address": "14 Station Street", "city": "Newcastle",
+    "region": "NSW|New South Wales", "postcode": "2300", "country": "AU|Australia"}},
+  "DE": {"dates": "dd.mm.yyyy", "fields": {
+    "phone": "+49 30 23125 143", "address": "Hauptstraße 14", "city": "Köln",
+    "region": "NW|Nordrhein-Westfalen|North Rhine-Westphalia", "postcode": "50667", "country": "DE|Deutschland|Germany"}},
+  "FR": {"dates": "dd/mm/yyyy", "fields": {
+    "phone": "+33 1 99 00 01 43", "address": "14 rue de la République", "city": "Lyon",
+    "region": "ARA|Auvergne-Rhône-Alpes|Rhône", "postcode": "69002", "country": "FR|France"}}
+}

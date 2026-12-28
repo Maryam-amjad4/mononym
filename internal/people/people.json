@@ -76,6 +76,18 @@
     "fields": {"given": "伟", "family": "王"}
   },
   {
+    "id": "devanagari", "who": "प्रिया शर्मा (Priya Sharma)",
+    "assumption": "A pattern for letters matches every name",
+    "fix": "Allow combining marks as well as letters: \\p{M} beside \\p{L}. Vowels in many scripts are marks.",
+    "fields": {"given": "प्रिया", "family": "शर्मा"}
+  },
+  {
+    "id": "turkish", "who": "İpek Yıldız, with one dotted I and one without",
+    "assumption": "Capital and small letters pair up the same way everywhere",
+    "fix": "Never change the case of a name, or compare names by changing case.",
+    "fields": {"given": "İpek", "family": "Yıldız"}
+  },
+  {
     "id": "arabic", "who": "ليلى الأحمد (Layla al-Ahmad)",
     "assumption": "Names are written left to right in Latin script",
     "fix": "Accept every script, and set dir=\"auto\" wherever the name is shown.",
@@ -128,6 +140,12 @@
     "assumption": "Postcodes are numbers",
     "fix": "Accept letters and spaces, and choose any pattern by country.",
     "fields": {"address": "90 Elgin Street", "city": "Ottawa", "region": "ON|Ontario", "postcode": "K1A 0B1", "country": "CA|Canada", "phone": "+1 613 555 0143"}
+  },
+  {
+    "id": "po-box", "who": "Someone whose post goes to a box, with no delivery to the door",
+    "assumption": "Every address is a street",
+    "fix": "Accept a box number. Where a parcel cannot go to one, say so and offer another way.",
+    "fields": {"address": "PO Box 214"}
   },
   {
     "id": "no-house-number", "who": "Someone whose house has a name and no number",
