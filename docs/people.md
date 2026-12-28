@@ -33,3 +33,34 @@ any of them, and text boxes get the first full name.
 Someone is only tried against a form that asks about what sets them apart. A
 person with no postcode is not a fair test of a form that never asks which
 country they live in.
+
+## People of your own
+
+`--cast ours.json` adds people for one project without changing this one. The
+file is a list in the format above, and only `id` and `fields` are required.
+
+```json
+[
+  {"id": "plain", "fields": {"postcode": "60601"}},
+  {
+    "id": "maori", "who": "Tāne Ngata",
+    "assumption": "Long vowels are typing mistakes",
+    "fix": "Store macrons as they are typed.",
+    "fields": {"given": "Tāne", "family": "Ngata"}
+  }
+]
+```
+
+An entry called `plain` replaces details of the first person, who everyone else
+is compared with. Use that when your test copy only accepts certain values.
+
+The details a person has are given, family, email, phone, address, city, region,
+postcode, country and birthday. Birthdays are written as `1988-06-14` and typed
+the way the form asks.
+
+## Adding a country
+
+`internal/people/places.json` holds what changes about the first person for each
+country. Use a phone number that is reserved for fiction there, and an address
+that could exist. Someone whose details stop being different, such as a person
+with letters in their postcode when everyone has them, is left out.
