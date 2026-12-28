@@ -381,7 +381,7 @@ func (r *runner) submit(who people.Person, n int, base journey) (way journey, mo
 		if err := p.Eval("window.__submit ? window.__submit.click() : window.__form.requestSubmit()", nil); err != nil {
 			return nil, false, err
 		}
-		net.quiet(12 * time.Second)
+		net.settle(12*time.Second, func() bool { return refused(p) })
 		if err := p.Eval("("+stateJS+")()", &out.state); err != nil {
 			return nil, false, err
 		}
