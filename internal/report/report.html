@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Who the form turns away: {{.Report.URL}}</title>
+<style>
+:root { color-scheme: light dark; --line: #8884; --quiet: light-dark(#666, #aaa) }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem }
+h1 { font-size: 1.4rem; margin: 0; overflow-wrap: anywhere }
+h2 { font-size: 1.1rem; margin: 0 }
+.verdict { font-size: 1.15rem; margin: .3rem 0 2rem }
+article { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; padding: 1.2rem 0; border-top: 1px solid var(--line) }
+article p { margin: .3rem 0 }
+.mark { font-weight: 700; color: #c62828 } .altered .mark { color: #b26a00 }
+.said, .quiet { color: var(--quiet); font-size: .95rem; overflow-wrap: anywhere }
+img { width: 100%; border: 1px solid var(--line); background: #fff }
+section { border-top: 1px solid var(--line); padding: 1rem 0 }
+footer { color: var(--quiet); font-size: .9rem; border-top: 1px solid var(--line); padding-top: 1rem }
+@media (max-width: 40rem) { article { grid-template-columns: 1fr } }
+</style>
+</head>
+<body>
+<h1>{{.Report.URL}}</h1>
+<p class="verdict">{{.Summary}}</p>
+{{range .Rows}}<article class="{{.Verdict}}"><div>
+<h2><span class="mark" aria-label="{{.Verdict}}">{{if eq .Verdict "altered"}}!{{else}}✗{{end}}</span> <bdi>{{.Person.Who}}</bdi></h2>
+<p class="said">{{.Said}}</p>
+<p class="said">{{if eq .Verdict "altered"}}changed{{else}}stopped{{end}} by {{.Where}}</p>
+<p>Assumed: {{.Person.Assumption}}</p>
+<p>{{.Person.Fix}}</p>
+</div>{{with .Picture}}<img src="{{picture .}}" alt="The page as they were left with it">{{end}}</article>
+{{end}}
+{{with .In}}<section><h2>Let in</h2><p class="quiet">{{range $i, $p := .}}{{if $i}}; {{end}}<bdi>{{$p}}</bdi>{{end}}</p></section>{{end}}
+{{with .Known}}<section><h2>Refused or misnamed, and already known about</h2><p class="quiet">{{range $i, $p := .}}{{if $i}}; {{end}}<bdi>{{$p}}</bdi>{{end}}</p></section>{{end}}
+{{with .Skipped}}<section><h2>Not tried, because the form never asks</h2><p class="quiet">{{range $i, $p := .}}{{if $i}}; {{end}}<bdi>{{$p}}</bdi>{{end}}</p></section>{{end}}
+<footer>
+<p>Everyone here is invented, and every detail is ordinary somewhere. Each differs in one respect from someone the form let in.</p>
+<p>Made with <a href="https://github.com/navingamage/mononym">mononym</a>.</p>
+</footer>
+</body>
+</html>

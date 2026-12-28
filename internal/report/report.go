@@ -9,11 +9,12 @@ import (
 	"github.com/navingamage/mononym/internal/form"
 )
 
-// Count returns how many people met a given verdict.
+// Count returns how many people met a given verdict, leaving out those who are
+// known about.
 func Count(r *form.Report, v form.Verdict) int {
 	n := 0
 	for _, x := range r.Results {
-		if x.Verdict == v {
+		if x.Verdict == v && !x.Allowed {
 			n++
 		}
 	}
@@ -37,7 +38,7 @@ func Text(w io.Writer, r *form.Report, colour bool) {
 		}
 		fmt.Fprintf(w, "\n%s\n", paint(bold, title))
 		for _, x := range r.Results {
-			if x.Verdict != v {
+			if x.Verdict != v || x.Allowed {
 				continue
 			}
 			fmt.Fprintf(w, "\n  %s %s\n", paint(code, mark), x.Person.Who)
@@ -59,15 +60,18 @@ func Text(w io.Writer, r *form.Report, colour bool) {
 			if v == form.Refused {
 				fmt.Fprintf(w, "      %s\n", paint(dim, "stopped by "+x.Where))
 			}
-			fmt.Fprintf(w, "    assumed: %s\n", x.Person.Assumption)
-			fmt.Fprintf(w, "    → %s\n", x.Person.Fix)
+			fmt.Fprintf(w, "    assumed: %s\n", wrap(x.Person.Assumption, 13))
+			fmt.Fprintf(w, "    → %s\n", wrap(x.Person.Fix, 6))
 		}
 	}
 	section(form.Refused, "Turned away", red, "✗")
 	section(form.Altered, "Let in under the wrong details", yellow, "!")
 
-	var in, skipped []string
+	var in, skipped, known []string
 	for _, x := range r.Results {
+		if x.Allowed {
+			known = append(known, x.Person.ID)
+		}
 		switch x.Verdict {
 		case form.Accepted:
 			in = append(in, x.Person.ID)
@@ -78,8 +82,14 @@ func Text(w io.Writer, r *form.Report, colour bool) {
 	if len(in) > 0 {
 		fmt.Fprintf(w, "\n%s\n  %s\n", paint(bold, "Let in"), list(in))
 	}
+	if len(known) > 0 {
+		fmt.Fprintf(w, "\n%s\n  %s\n", paint(bold, "Refused or misnamed, and already known about"), list(known))
+	}
 	if len(skipped) > 0 {
 		fmt.Fprintf(w, "\n%s\n  %s\n", paint(bold, "Not tried, because the form never asks"), list(skipped))
+	}
+	if r.More {
+		fmt.Fprintf(w, "\n  Another form follows this one. Use --steps to carry on through it.\n")
 	}
 	if !r.Echoed {
 		fmt.Fprintf(w, "\n  The site never showed a name back, so names that were stored wrongly would\n  not be noticed. Use --show with a page that displays the name.\n")
@@ -91,6 +101,9 @@ func Text(w io.Writer, r *form.Report, colour bool) {
 func Summary(r *form.Report) string {
 	tried := len(r.Results) - Count(r, form.Skipped)
 	refused, altered := Count(r, form.Refused), Count(r, form.Altered)
+	if known := len(r.Results) - Count(r, form.Accepted) - Count(r, form.Skipped) - refused - altered; known > 0 {
+		return fmt.Sprintf("Of %d people, %d were turned away, %d were let in under the wrong details, and %d more are known about.", tried, refused, altered, known)
+	}
 	if refused+altered == 0 {
 		return fmt.Sprintf("All %d people got in as themselves.", tried)
 	}
@@ -113,6 +126,27 @@ func list(ids []string) string {
 		}
 		b.WriteString(id)
 		col += len(id)
+	}
+	return b.String()
+}
+
+func wrap(s string, indent int) string {
+	const width = 78
+	var b strings.Builder
+	col := indent
+	for i, word := range strings.Fields(s) {
+		n := len([]rune(word))
+		if i > 0 {
+			if col+1+n > width {
+				b.WriteString("\n" + strings.Repeat(" ", indent))
+				col = indent
+			} else {
+				b.WriteByte(' ')
+				col++
+			}
+		}
+		b.WriteString(word)
+		col += n
 	}
 	return b.String()
 }
