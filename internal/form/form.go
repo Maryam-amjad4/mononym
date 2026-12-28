@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,8 @@ type Result struct {
 	Typed    string        `json:"typed,omitempty"`
 	Kept     string        `json:"kept,omitempty"`
 	Error    string        `json:"error,omitempty"`
+	Allowed  bool          `json:"allowed,omitempty"` // known about, so it does not count
+	Picture  []byte        `json:"-"`                 // what they saw, as a JPEG
 }
 
 // Field is one input on the form.
@@ -60,6 +63,8 @@ type Field struct {
 	Label    string      `json:"label"`
 	Name     string      `json:"name"`
 	Required bool        `json:"required"`
+	Step     int         `json:"step,omitempty"` // which page of a longer form
+	Hint     string      `json:"hint,omitempty"` // what the form says about writing a date
 }
 
 // Report is the outcome for the whole cast.
@@ -70,19 +75,27 @@ type Report struct {
 	// Echoed is false when the site never shows a name back, which means a
 	// name that was stored wrongly would go unnoticed.
 	Echoed bool `json:"echoed"`
+	// More is true when another form came after the last step tried.
+	More bool `json:"more,omitempty"`
 }
 
 // Options says which form to test and how.
 type Options struct {
-	URL     string
-	Form    string                 // selector for the form, guessed when empty
-	Map     map[people.Kind]string // selectors for fields that are guessed wrong
-	Success string                 // text that only a successful submission shows
-	Show    string                 // page to open afterwards that displays the name
-	Only    []string
-	Workers int
-	Browser chrome.Options
-	Done    func(Result)
+	URL      string
+	Form     string                 // selector for the form, guessed when empty
+	Map      map[people.Kind]string // selectors for fields that are guessed wrong
+	Success  string                 // text that only a successful submission shows
+	Show     string                 // page to open afterwards that displays the name
+	Steps    int                    // pages the form is spread over, 1 when zero
+	Dates    string                 // how to type a birthday when the form does not say, such as dd/mm/yyyy
+	Cookies  []string               // name=value, to arrive signed in
+	Cast     []people.Person        // who to try, everyone when empty
+	Only     []string
+	Allow    []string // people whose refusal is known about
+	Pictures bool     // photograph the page each refused person was left with
+	Workers  int
+	Browser  chrome.Options
+	Done     func(Result)
 }
 
 // Run submits the form once for each person.
@@ -90,38 +103,82 @@ func Run(o Options) (*Report, error) {
 	if o.Workers < 1 {
 		o.Workers = 4
 	}
+	o.Steps = max(o.Steps, 1)
+	if o.Dates == "" {
+		o.Dates = "mm/dd/yyyy"
+	}
+	if dateLayout(o.Dates) == "" {
+		return nil, fmt.Errorf("%q is not a way of writing a date, try dd/mm/yyyy", o.Dates)
+	}
+	cast := o.Cast
+	if len(cast) == 0 {
+		cast = people.All()
+	}
+	for _, id := range o.Allow {
+		if !slices.ContainsFunc(cast[1:], func(p people.Person) bool { return p.ID == id }) {
+			return nil, fmt.Errorf("there is nobody called %q, see `mononym people`", id)
+		}
+	}
 	b, err := chrome.Launch(o.Browser)
 	if err != nil {
 		return nil, err
 	}
 	defer b.Close()
 
-	cast := people.All()
 	run := &runner{o: o, b: b, token: fmt.Sprintf("%x", time.Now().UnixMilli()%0xffffff)}
 	r := &Report{URL: o.URL}
 
 	// The plain person goes first and alone. What happens to her is what
 	// success looks like, and if she cannot get in then nothing else would mean
 	// anything.
-	base, err := run.submit(cast[0], 0)
+	base, more, err := run.submit(cast[0], 0, nil)
 	if err != nil {
 		return nil, err
 	}
-	r.Fields = base.fields
-	if why := base.refusal(nil, o.Success); why != "" {
-		msg := fmt.Sprintf("even %s could not get through (%s)", cast[0].Who, why)
-		for _, m := range base.state.Messages {
-			msg += "\n  the form said: " + strings.TrimSpace(m.Field+" "+m.Text)
+	r.More = more
+	for i, step := range base {
+		for _, f := range step.fields {
+			if o.Steps > 1 {
+				f.Step = i + 1
+			}
+			r.Fields = append(r.Fields, f)
 		}
-		return nil, errors.New(msg + "\n  check the field mapping with `mononym fields`, and see --field and --success")
+		at := ""
+		if o.Steps > 1 {
+			at = fmt.Sprintf(" at step %d", i+1)
+		}
+		success := ""
+		if i == o.Steps-1 {
+			success = o.Success
+		}
+		if why := step.refusal(nil, success); why != "" {
+			msg := fmt.Sprintf("even %s could not get through%s (%s)", cast[0].Who, at, why)
+			for _, m := range append(step.missing, step.state.Messages...) {
+				msg += "\n  the form said: " + strings.TrimSpace(m.Field+" "+m.Text)
+			}
+			return nil, errors.New(msg + "\n  check the field mapping with `mononym fields`, and see --field, --from and --success")
+		}
+		if success != "" {
+			continue
+		}
+		if len(step.said) > 0 {
+			return nil, fmt.Errorf("after submitting%s, a box popped up saying %q\n  if that means it worked, pass --success with some of those words", at, step.said[0])
+		}
+		if i < o.Steps-1 && step.stillAsked() {
+			return nil, fmt.Errorf("step %d led back to the same questions, so step %d was never reached", i+1, i+2)
+		}
+		if step.ambiguous() {
+			return nil, fmt.Errorf("the page looks the same after submitting%s as before, so success cannot be told from failure\n  pass --success with some text that only appears when it worked", at)
+		}
 	}
-	if o.Success == "" && base.ambiguous() {
-		return nil, errors.New("the page looks the same after submitting as before, so success cannot be told from failure\n  pass --success with some text that only appears when it worked")
+	if len(base) < o.Steps {
+		return nil, fmt.Errorf("the form ended after %d of %d steps", len(base), o.Steps)
 	}
-	r.Echoed = base.context() != nil
+	last := base[len(base)-1]
+	r.Echoed = last.context() != nil
 
 	asked := map[people.Kind]bool{}
-	for _, f := range base.fields {
+	for _, f := range r.Fields {
 		asked[f.Kind] = true
 	}
 	if len(o.Only) > 0 {
@@ -151,11 +208,12 @@ func Run(o Options) (*Report, error) {
 			defer func() { <-slots }()
 			res := Result{Person: p, Verdict: Skipped}
 			if p.Relevant(asked) {
-				if out, err := run.submit(p, i+1); err != nil {
+				if out, _, err := run.submit(p, i+1, base); err != nil {
 					res.Error = err.Error()
 				} else {
 					res = out.judge(p, base, o.Success)
 				}
+				res.Allowed = slices.Contains(o.Allow, p.ID) && (res.Verdict == Refused || res.Verdict == Altered)
 			}
 			results[i] = res
 			if o.Done != nil {
@@ -188,9 +246,15 @@ func Fields(o Options) ([]Field, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.OnDialog(nil)
+	if err := p.SetCookies(o.URL, o.Cookies); err != nil {
+		return nil, err
+	}
+	net := watch(p)
 	if err := p.Goto(o.URL); err != nil {
 		return nil, err
 	}
+	net.quiet(8 * time.Second)
 	return (&runner{o: o, b: b}).detect(p)
 }
 
@@ -206,6 +270,7 @@ type state struct {
 	Form     bool      `json:"form"`
 	Text     string    `json:"text"`
 	Messages []Message `json:"messages"`
+	Asks     []string  `json:"asks"` // every input on show
 }
 
 type outcome struct {
@@ -219,7 +284,13 @@ type outcome struct {
 	missing []Message
 	trimmed []Message // fields that would not hold what was typed
 	names   []string  // the spellings of the name to look for
+	said    []string  // words in boxes that popped up
+	picture []byte
 }
+
+// journey is one person's way through the form, a step at a time. It ends early
+// at the step that turned them away.
+type journey []*outcome
 
 func (r *runner) detect(p *chrome.Page) ([]Field, error) {
 	sel, _ := json.Marshal(r.o.Form)
@@ -231,7 +302,7 @@ func (r *runner) detect(p *chrome.Page) ([]Field, error) {
 		return nil, err
 	}
 	if found == nil || len(found.Fields) == 0 {
-		return nil, errors.New("no form asking about a person was found on that page")
+		return nil, errNoForm
 	}
 	for kind, selector := range r.o.Map {
 		q, _ := json.Marshal(selector)
@@ -252,55 +323,161 @@ func (r *runner) detect(p *chrome.Page) ([]Field, error) {
 	return found.Fields, nil
 }
 
+var errNoForm = errors.New("no form asking about a person was found on that page\n  if you have to be signed in to see it, pass --cookie name=value")
+
 var digits = regexp.MustCompile(`\d+`)
 
-func (r *runner) submit(who people.Person, n int) (*outcome, error) {
+// submit takes one person through every step. base is how the baseline got on,
+// or nil for the baseline itself. more says whether yet another form follows.
+func (r *runner) submit(who people.Person, n int, base journey) (way journey, more bool, err error) {
 	ctx, err := r.b.NewContext()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer ctx.Close()
 	p, err := ctx.NewPage()
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	var mu sync.Mutex
+	var said []string
+	p.OnDialog(func(kind, text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if kind != "beforeunload" && strings.TrimSpace(text) != "" {
+			said = append(said, strings.TrimSpace(text))
+		}
+	})
+	if err := p.SetCookies(r.o.URL, r.o.Cookies); err != nil {
+		return nil, false, err
 	}
 	net := watch(p)
 	if err := p.Goto(r.o.URL); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	net.quiet(8 * time.Second)
-	fields, err := r.detect(p)
-	if err != nil {
-		return nil, err
-	}
-	out := &outcome{person: who, fields: fields}
-	if err := p.Eval("("+stateJS+")()", &out.before); err != nil {
-		return nil, err
-	}
-	if err := r.fill(p, out, fmt.Sprintf("%s.%d", r.token, n)); err != nil {
-		return nil, err
-	}
+	unique := fmt.Sprintf("%s.%d", r.token, n)
+	for k := range r.o.Steps {
+		out := &outcome{person: who}
+		if out.fields, err = r.detect(p); err != nil {
+			if k > 0 && errors.Is(err, errNoForm) {
+				return way, false, nil
+			}
+			return nil, false, err
+		}
+		if k > 0 {
+			out.names, out.trimmed = way[k-1].names, way[k-1].trimmed
+		}
+		if err := p.Eval("("+stateJS+")()", &out.before); err != nil {
+			return nil, false, err
+		}
+		if err := r.fill(p, out, unique); err != nil {
+			return nil, false, err
+		}
+		mu.Lock()
+		said = nil
+		mu.Unlock()
+		net.reset()
+		if err := p.Eval("window.__submit ? window.__submit.click() : window.__form.requestSubmit()", nil); err != nil {
+			return nil, false, err
+		}
+		net.quiet(12 * time.Second)
+		if err := p.Eval("("+stateJS+")()", &out.state); err != nil {
+			return nil, false, err
+		}
+		mu.Lock()
+		out.said = said
+		mu.Unlock()
+		out.status, out.sent = net.result()
+		out.shown = out.state.Text
+		way = append(way, out)
 
-	net.reset()
-	if err := p.Eval("window.__submit ? window.__submit.click() : window.__form.requestSubmit()", nil); err != nil {
-		return nil, err
+		var like *outcome
+		if base != nil {
+			like = base[k]
+			for _, text := range out.said {
+				if !slices.Contains(like.said, text) {
+					out.state.Messages = append(out.state.Messages, Message{Text: text})
+				}
+			}
+		}
+		success := ""
+		if k == r.o.Steps-1 {
+			success = r.o.Success
+		}
+		if why := out.refusal(like, success); why != "" {
+			if r.o.Pictures && base != nil {
+				p.Eval("document.querySelector(':user-invalid,[aria-invalid=true],[role=alert],.error')?.scrollIntoView({block: 'center', behavior: 'instant'})", nil)
+				out.picture, _ = p.Picture()
+			}
+			return way, false, nil
+		}
 	}
-	net.quiet(12 * time.Second)
-	if err := p.Eval("("+stateJS+")()", &out.state); err != nil {
-		return nil, err
+	out := way[len(way)-1]
+	if base == nil {
+		if next, err := (&runner{b: r.b}).detect(p); err == nil && !sameFields(next, out.fields) {
+			// One box is a newsletter or a search. Two is more questions.
+			kinds := map[people.Kind]bool{}
+			for _, f := range next {
+				kinds[f.Kind] = f.Kind != ""
+			}
+			delete(kinds, "")
+			more = len(kinds) > 1
+		}
 	}
-	out.status, out.sent = net.result()
-	out.shown = out.state.Text
 	if r.o.Show != "" {
 		if err := p.Goto(r.o.Show); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		net.quiet(8 * time.Second)
 		if err := p.Eval("document.body.innerText", &out.shown); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return out, nil
+	if r.o.Pictures && base != nil {
+		out.picture, _ = p.Picture()
+	}
+	return way, more, nil
+}
+
+func sameFields(a, b []Field) bool {
+	return slices.EqualFunc(a, b, func(x, y Field) bool { return x.Label == y.Label && x.Name == y.Name })
+}
+
+var (
+	datePart  = regexp.MustCompile(`(?i)\b(d{1,2}|m{1,2}|y{4}|y{2}|j{1,4}|a{4}|t{1,2})([./\- ]+)(d{1,2}|m{1,2}|y{4}|j{1,2}|t{1,2})([./\- ]+)(d{1,2}|y{4}|y{2}|j{4}|j{1,2}|a{4}|t{1,2})\b`)
+	dateWords = map[string]string{"d": "02", "m": "01", "y": "2006", "a": "2006", "t": "02"}
+)
+
+// dateLayout finds how a form wants a date written, from anything it says such
+// as DD/MM/YYYY. German forms write TT.MM.JJJJ and French ones JJ/MM/AAAA.
+func dateLayout(hint string) string {
+	m := datePart.FindStringSubmatch(hint)
+	if m == nil {
+		return ""
+	}
+	out, seen := "", map[string]bool{}
+	for i, part := range []string{m[1], m[3], m[5]} {
+		word := dateWords[strings.ToLower(part[:1])]
+		if strings.EqualFold(part[:1], "j") {
+			word = "02"
+			if len(part) == 4 {
+				word = "2006"
+			}
+		}
+		if len(part) == 2 && word == "2006" {
+			word = "06"
+		}
+		if seen[word] {
+			return ""
+		}
+		seen[word] = true
+		out += word
+		if i < 2 {
+			out += m[2+2*i]
+		}
+	}
+	return out
 }
 
 func (r *runner) fill(p *chrome.Page, out *outcome, unique string) error {
@@ -310,9 +487,10 @@ func (r *runner) fill(p *chrome.Page, out *outcome, unique string) error {
 		return ok, err
 	}
 	radios := map[string]bool{}
-	hasFull := false
+	hasFull, asksName := false, false
 	for _, f := range out.fields {
 		hasFull = hasFull || f.Kind == people.Full
+		asksName = asksName || f.Kind == people.Full || f.Kind == people.Given || f.Kind == people.Family
 	}
 	for _, f := range out.fields {
 		value := ""
@@ -369,7 +547,11 @@ func (r *runner) fill(p *chrome.Page, out *outcome, unique string) error {
 		}
 		if f.Kind == people.Birthday {
 			if t, err := time.Parse("2006-01-02", value); err == nil {
-				value = t.Format("01/02/2006")
+				layout := dateLayout(f.Hint)
+				if layout == "" {
+					layout = dateLayout(r.o.Dates)
+				}
+				value = t.Format(layout)
 			}
 		}
 		if value == "" {
@@ -391,6 +573,9 @@ func (r *runner) fill(p *chrome.Page, out *outcome, unique string) error {
 			out.trimmed = append(out.trimmed, Message{Field: f.Label, Text: fmt.Sprintf("kept only %q", held)})
 		}
 	}
+	if !asksName && out.names != nil {
+		return nil // an earlier step asked
+	}
 	full := out.person.Value(people.Full, "")
 	out.names = []string{full}
 	if !hasFull {
@@ -404,7 +589,7 @@ func (r *runner) fill(p *chrome.Page, out *outcome, unique string) error {
 
 // ambiguous is true when nothing visible changed after a submission.
 func (o *outcome) ambiguous() bool {
-	return o.state.Form && o.state.Path == o.before.Path && strings.TrimSpace(o.state.Text) == strings.TrimSpace(o.before.Text)
+	return o.state.Path == o.before.Path && strings.TrimSpace(o.state.Text) == strings.TrimSpace(o.before.Text)
 }
 
 // refusal says which layer turned the submission away, or returns nothing if
@@ -420,7 +605,7 @@ func (o *outcome) refusal(base *outcome, success string) string {
 		return fmt.Sprintf("the server, with error %d", o.status)
 	}
 	if success != "" {
-		if strings.Contains(o.state.Text, success) {
+		if strings.Contains(o.state.Text+"\n"+strings.Join(o.said, "\n"), success) {
 			return ""
 		}
 	} else if base == nil {
@@ -430,7 +615,7 @@ func (o *outcome) refusal(base *outcome, success string) string {
 	} else {
 		samePath := digits.ReplaceAllString(o.state.Path, "#") == digits.ReplaceAllString(base.state.Path, "#")
 		sameForm := o.state.Form == base.state.Form
-		if samePath && sameForm && len(fresh(o.state.Messages, base.state.Messages)) == 0 {
+		if stuck := o.stillAsked() && !base.stillAsked() || o.ambiguous() && !base.ambiguous(); !stuck && samePath && sameForm && len(fresh(o.state.Messages, base.state.Messages)) == 0 {
 			return ""
 		}
 	}
@@ -438,6 +623,26 @@ func (o *outcome) refusal(base *outcome, success string) string {
 		return "the browser, before anything was sent"
 	}
 	return "the server"
+}
+
+// stillAsked is true when submitting led back to the same questions.
+func (o *outcome) stillAsked() bool {
+	return len(o.before.Asks) > 0 && slices.Equal(o.state.Asks, o.before.Asks)
+}
+
+// newLines finds what appeared on a page that is not marked as an error.
+func (o *outcome) newLines() []Message {
+	before := map[string]bool{}
+	for _, l := range strings.Split(o.before.Text, "\n") {
+		before[strings.TrimSpace(l)] = true
+	}
+	var out []Message
+	for _, l := range strings.Split(o.state.Text, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !before[l] && len([]rune(l)) < 160 && len(out) < 2 {
+			out = append(out, Message{Text: l})
+		}
+	}
+	return out
 }
 
 func fresh(now, before []Message) []Message {
@@ -454,12 +659,24 @@ func fresh(now, before []Message) []Message {
 	return out
 }
 
-func (o *outcome) judge(p people.Person, base *outcome, success string) Result {
+func (way journey) judge(p people.Person, whole journey, success string) Result {
+	o := way[len(way)-1]
+	base := whole[len(way)-1]
+	if len(way) < len(whole) {
+		success = "" // it only shows at the very end
+	}
 	res := Result{Person: p, Verdict: Accepted}
 	if why := o.refusal(base, success); why != "" {
 		res.Verdict = Refused
 		res.Where = why
+		if len(whole) > 1 {
+			res.Where += fmt.Sprintf(", at step %d", len(way))
+		}
+		res.Picture = o.picture
 		res.Messages = append(o.missing, fresh(o.state.Messages, base.state.Messages)...)
+		if len(res.Messages) == 0 && o.stillAsked() {
+			res.Messages = o.newLines()
+		}
 		return res
 	}
 	if len(o.trimmed) > 0 {
@@ -486,6 +703,7 @@ func (o *outcome) judge(p people.Person, base *outcome, success string) Result {
 	res.Verdict = Altered
 	res.Where = "the site, after accepting it"
 	res.Typed, res.Kept = want, kept
+	res.Picture = o.picture
 	if strings.EqualFold(want, kept) {
 		// The spelling survived, so the advice about spelling would mislead.
 		res.Person.Assumption = "Capitals in a name can be tidied up"

@@ -37,5 +37,6 @@
     form: !!document.querySelector('input:not([type=hidden]):not([type=search]):not([type=submit])') && !!(form && seen(form)),
     text: document.body ? document.body.innerText : '',
     messages,
+    asks: [...document.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(seen).map((el) => el.name || el.id || nameOf(el)),
   };
 }
