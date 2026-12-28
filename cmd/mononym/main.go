@@ -41,7 +41,7 @@ Flags for check and fields:
   --cookie <n=v>           a cookie to arrive with, to get past a sign-in (repeatable)
   --field <kind>=<css>     correct a field that was guessed wrong (repeatable)
   --form <css>             which form, when the page has several
-  --timeout <time>         longest wait for any one page (default 20s)
+  --timeout <time>         longest wait for any one page (default 40s)
   --json                   print the report as JSON
 
 Flags for check:
@@ -131,7 +131,7 @@ func check(args []string, out, errw io.Writer, dry bool) int {
 	fs.StringVar(&o.Success, "success", "", "")
 	fs.StringVar(&o.Show, "show", "", "")
 	fs.IntVar(&o.Workers, "workers", 4, "")
-	fs.DurationVar(&o.Browser.Timeout, "timeout", 20*time.Second, "")
+	fs.DurationVar(&o.Browser.Timeout, "timeout", 40*time.Second, "")
 	fs.IntVar(&o.Steps, "steps", 1, "")
 	fs.StringVar(&o.Dates, "dates", "", "")
 	fs.Var((*list)(&o.Cookies), "cookie", "")
