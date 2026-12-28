@@ -1,0 +1,174 @@
+[
+  {
+    "id": "plain",
+    "who": "Anna Smith",
+    "assumption": "",
+    "fields": {
+      "given": "Anna", "family": "Smith", "email": "anna.{n}@example.com", "phone": "+1 202 555 0143",
+      "address": "14 Main Street", "city": "Springfield", "region": "IL|Illinois", "postcode": "62701",
+      "country": "US|United States|United States of America|USA", "birthday": "1988-06-14"
+    }
+  },
+  {
+    "id": "one-name", "who": "Suharti, from Java, whose passport has a single name",
+    "assumption": "Everyone has a family name",
+    "fix": "Make the family name optional, or ask for the whole name in one field.",
+    "fields": {"given": "Suharti", "family": ""}
+  },
+  {
+    "id": "apostrophe", "who": "Nora O'Brien",
+    "assumption": "Names contain only letters",
+    "fix": "Allow apostrophes. Injection is prevented by parameterised queries, not by refusing punctuation.",
+    "fields": {"given": "Nora", "family": "O'Brien"}
+  },
+  {
+    "id": "curly-apostrophe", "who": "Nora O’Brien, typing on a phone",
+    "assumption": "An apostrophe is always the straight one",
+    "fix": "Allow U+2019 as well as the straight apostrophe. Phones type it by default.",
+    "fields": {"given": "Nora", "family": "O’Brien"}
+  },
+  {
+    "id": "hyphen", "who": "Mary-Kate Lewis-Shaw",
+    "assumption": "Names have no hyphens",
+    "fix": "Allow hyphens in every part of a name.",
+    "fields": {"given": "Mary-Kate", "family": "Lewis-Shaw"}
+  },
+  {
+    "id": "spaces", "who": "María del Carmen García López",
+    "assumption": "Each part of a name is one word",
+    "fix": "Allow spaces inside both name fields and keep all the words.",
+    "fields": {"given": "María del Carmen", "family": "García López"}
+  },
+  {
+    "id": "particle", "who": "Lucas van der Meer",
+    "assumption": "Family names start with a capital",
+    "fix": "Store capitals the way they were typed.",
+    "fields": {"given": "Lucas", "family": "van der Meer"}
+  },
+  {
+    "id": "inner-capital", "who": "Fiona MacDonald",
+    "assumption": "Only the first letter is a capital",
+    "fix": "Do not re-capitalise names.",
+    "fields": {"given": "Fiona", "family": "MacDonald"}
+  },
+  {
+    "id": "accents", "who": "Zoë Nuñez",
+    "assumption": "Letters are A to Z",
+    "fix": "Accept any letter: \\p{L}\\p{M} in a Unicode-aware pattern, or no pattern at all.",
+    "fields": {"given": "Zoë", "family": "Nuñez"}
+  },
+  {
+    "id": "vietnamese", "who": "Nguyễn Thị Ánh",
+    "assumption": "Accented letters all fit in Latin-1",
+    "fix": "Use UTF-8 all the way through, including the database column.",
+    "fields": {"given": "Thị Ánh", "family": "Nguyễn"}
+  },
+  {
+    "id": "okina", "who": "Kealoha Kaʻanāʻanā, from Hawaiʻi",
+    "assumption": "Every character in a name is a letter or an apostrophe",
+    "fix": "Accept U+02BB. The ʻokina is a letter in Hawaiian.",
+    "fields": {"given": "Kealoha", "family": "Kaʻanāʻanā"}
+  },
+  {
+    "id": "chinese", "who": "王伟 (Wang Wei)",
+    "assumption": "Names are at least two characters, in Latin script",
+    "fix": "Remove the minimum length and the Latin-only pattern.",
+    "fields": {"given": "伟", "family": "王"}
+  },
+  {
+    "id": "arabic", "who": "ليلى الأحمد (Layla al-Ahmad)",
+    "assumption": "Names are written left to right in Latin script",
+    "fix": "Accept every script, and set dir=\"auto\" wherever the name is shown.",
+    "fields": {"given": "ليلى", "family": "الأحمد"}
+  },
+  {
+    "id": "one-letter", "who": "Soo-ah O, from Seoul",
+    "assumption": "A family name has two letters or more",
+    "fix": "Allow a single character.",
+    "fields": {"given": "Soo-ah", "family": "O"}
+  },
+  {
+    "id": "long", "who": "Wannakuwattawaduge Chandrawathie Kumarasinghe Dissanayake Mudiyanselage",
+    "assumption": "Nobody's name is longer than the box",
+    "fix": "Allow at least 100 characters in each part, in the form and in the database.",
+    "fields": {"given": "Wannakuwattawaduge Chandrawathie", "family": "Kumarasinghe Dissanayake Mudiyanselage"}
+  },
+  {
+    "id": "null", "who": "Jennifer Null",
+    "assumption": "The word null means nothing was entered",
+    "fix": "Compare with an actual null, never with the text.",
+    "fields": {"given": "Jennifer", "family": "Null"}
+  },
+  {
+    "id": "filter", "who": "Helen Cockburn",
+    "assumption": "A word filter can tell a surname from an insult",
+    "fix": "Do not run names through a word filter.",
+    "fields": {"given": "Helen", "family": "Cockburn"}
+  },
+  {
+    "id": "same-twice", "who": "Thomas Thomas",
+    "assumption": "Given and family names differ",
+    "fix": "Allow both fields to hold the same name.",
+    "fields": {"given": "Thomas", "family": "Thomas"}
+  },
+  {
+    "id": "full-stop", "who": "J. R. St. Clair",
+    "assumption": "Names have no full stops",
+    "fix": "Allow full stops.",
+    "fields": {"given": "J. R.", "family": "St. Clair"}
+  },
+  {
+    "id": "no-postcode", "who": "Someone in Hong Kong, which has no postcodes",
+    "assumption": "Every address has a postcode",
+    "fix": "Make the postcode optional, at least for countries that have none.",
+    "fields": {"address": "Flat 12B, 88 Nathan Road", "city": "Kowloon", "region": "", "postcode": "", "country": "HK|Hong Kong|Hong Kong SAR|Hong Kong SAR China", "phone": "+852 2123 4567"}
+  },
+  {
+    "id": "letters-postcode", "who": "Someone in Ottawa, postcode K1A 0B1",
+    "assumption": "Postcodes are numbers",
+    "fix": "Accept letters and spaces, and choose any pattern by country.",
+    "fields": {"address": "90 Elgin Street", "city": "Ottawa", "region": "ON|Ontario", "postcode": "K1A 0B1", "country": "CA|Canada", "phone": "+1 613 555 0143"}
+  },
+  {
+    "id": "no-house-number", "who": "Someone whose house has a name and no number",
+    "assumption": "Every address has a number",
+    "fix": "Do not look for a digit in the street address.",
+    "fields": {"address": "Rose Cottage, Church Lane"}
+  },
+  {
+    "id": "foreign-phone", "who": "Someone with a Sri Lankan mobile",
+    "assumption": "Phone numbers have ten digits",
+    "fix": "Accept anything from 4 to 15 digits, with a leading plus.",
+    "fields": {"phone": "+94 77 123 4567"}
+  },
+  {
+    "id": "no-phone", "who": "Someone with no phone",
+    "assumption": "Everyone has a phone",
+    "fix": "Make the phone number optional.",
+    "fields": {"phone": ""}
+  },
+  {
+    "id": "very-old", "who": "A woman aged {age:1922-03-02}",
+    "assumption": "Nobody was born that long ago",
+    "fix": "Go back at least 120 years.",
+    "fields": {"birthday": "1922-03-02"}
+  },
+  {
+    "id": "leap-day", "who": "Someone born on 29 February",
+    "assumption": "February has 28 days",
+    "fix": "Check dates with a calendar library.",
+    "fields": {"birthday": "1992-02-29"}
+  },
+  {
+    "id": "plus-email", "who": "Someone who uses plus addressing",
+    "assumption": "Email addresses are letters, digits and dots",
+    "fix": "Check for an @ and send a confirmation. No stricter pattern is reliable.",
+    "fields": {"email": "anna+{n}@example.com"}
+  },
+  {
+    "id": "long-domain", "who": "Someone whose address ends in .photography",
+    "assumption": "Domains end in two, three or four letters",
+    "fix": "Do not limit the length of the last part of an address.",
+    "fields": {"email": "studio.{n}@example.photography"}
+  }
+]
